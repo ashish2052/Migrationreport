@@ -1,0 +1,1009 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sales Dashboard (Accrual & Cash)</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        dark: "#0f172a",
+                        panel: "#1e293b",
+                        primary: "#3b82f6",
+                        secondary: "#10b981",
+                        accent: "#8b5cf6",
+                        darkBg: "#0f172a"
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- SheetJS (Excel) -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+
+    <!-- Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            background-color: #0f172a;
+            color: white;
+            font-family: 'Inter', sans-serif;
+        }
+
+        .glass {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .file-drop-zone {
+            transition: all 0.3s ease;
+        }
+
+        .file-drop-zone.dragover {
+            border-color: #3b82f6;
+            background: rgba(59, 130, 246, 0.1);
+        }
+
+        /* Hide scrollbar for clean look */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 3px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.2);
+            border-radius: 3px;
+        }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: rgba(255, 255, 255, 0.3);
+        }
+    </style>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+</head>
+
+<body class="h-screen flex overflow-hidden">
+
+    <!-- Sidebar -->
+    <aside class="w-64 glass border-r border-gray-800 flex flex-col p-4 z-20">
+        <div class="flex items-center space-x-2 px-2 mb-8">
+            <div class="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center font-bold">SD
+            </div>
+            <span class="font-bold text-xl">SalesDash</span>
+        </div>
+
+        <nav class="space-y-2 flex-1 relative">
+            <!-- View toggles -->
+            <button onclick="switchView('Accrual')" id="btn-accrual"
+                class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all bg-primary text-white">
+                <i data-lucide="file-text" class="w-5 h-5"></i>
+                <span>Accrual Basis</span>
+            </button>
+            <button onclick="switchView('Cash')" id="btn-cash"
+                class="w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-all text-gray-400 hover:bg-white/5">
+                <i data-lucide="dollar-sign" class="w-5 h-5"></i>
+                <span>Cash Basis</span>
+            </button>
+
+            <div class="h-px bg-white/10 my-4"></div>
+
+            <div id="upload-area"
+                class="mt-4 p-4 rounded-xl border-2 border-dashed border-gray-600 hover:border-blue-500 cursor-pointer text-center group transition-colors relative">
+                <input type="file" id="fileInput" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    accept=".xlsx, .xls">
+                <i data-lucide="upload" class="w-8 h-8 text-gray-400 group-hover:text-blue-500 mx-auto mb-2"></i>
+                <p class="text-xs text-gray-400 group-hover:text-white">Upload New File</p>
+            </div>
+
+            <button onclick="loadMockData()"
+                class="mt-4 w-full py-2 text-xs text-blue-400 hover:text-blue-300 underline">
+                Load Mock Data (Demo)
+            </button>
+        </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 overflow-y-auto relative p-8">
+
+        <!-- Header -->
+        <header class="flex justify-between items-center mb-8">
+            <div>
+                <h1 id="page-title" class="text-3xl font-bold mb-1">Accrual Dashboard (v1.6)</h1>
+                <p class="text-gray-400 text-sm">Financial overview and personnel breakdown</p>
+            </div>
+
+            <!-- Filters -->
+            <div class="flex items-center space-x-4">
+                <button onclick="openFilterModal()"
+                    class="flex items-center space-x-2 px-3 py-1.5 rounded-md text-sm font-medium bg-gray-700 hover:bg-gray-600 text-white transition-colors border border-white/10">
+                    <i data-lucide="filter" class="w-4 h-4"></i>
+                    <span>Filter Users</span>
+                </button>
+
+                <div class="flex bg-panel rounded-lg p-1 border border-white/10">
+                    <button onclick="setFilter('Sales')"
+                        class="filter-btn px-4 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white transition-colors"
+                        data-type="Sales">Sales</button>
+                    <button onclick="setFilter('RMA')"
+                        class="filter-btn px-4 py-1.5 rounded-md text-sm font-medium text-gray-400 hover:text-white transition-colors"
+                        data-type="RMA">RMA</button>
+                    <button onclick="setFilter('Migration')"
+                        class="filter-btn px-4 py-1.5 rounded-md text-sm font-medium text-gray-400 hover:text-white transition-colors"
+                        data-type="Migration">Migration</button>
+                    <button onclick="setFilter('Support')"
+                        class="filter-btn px-4 py-1.5 rounded-md text-sm font-medium text-gray-400 hover:text-white transition-colors"
+                        data-type="Support">Support</button>
+                    <button onclick="setFilter('Summary')"
+                        class="filter-btn px-4 py-1.5 rounded-md text-sm font-medium text-gray-400 hover:text-white transition-colors"
+                        data-type="Summary">Summary</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
+            <div class="glass p-6 rounded-2xl flex justify-between items-start">
+                <div>
+                    <p class="text-gray-400 text-sm font-medium mb-1">Total Net Sales</p>
+                    <h3 id="kpi-total" class="text-2xl font-bold text-white">$0</h3>
+                </div>
+                <div class="p-3 bg-green-500/10 rounded-lg text-green-400">
+                    <i data-lucide="dollar-sign" class="w-6 h-6"></i>
+                </div>
+            </div>
+            <div class="glass p-6 rounded-2xl flex justify-between items-start">
+                <div>
+                    <p class="text-gray-400 text-sm font-medium mb-1">Total Gross</p>
+                    <h3 id="kpi-gross" class="text-2xl font-bold text-white">$0</h3>
+                </div>
+                <div class="p-3 bg-emerald-500/10 rounded-lg text-emerald-400">
+                    <i data-lucide="trending-up" class="w-6 h-6"></i>
+                </div>
+            </div>
+            <div class="glass p-6 rounded-2xl flex justify-between items-start">
+                <div>
+                    <p class="text-gray-400 text-sm font-medium mb-1">Top Performer</p>
+                    <h3 id="kpi-top" class="text-2xl font-bold text-white">-</h3>
+                    <p id="kpi-top-sub" class="text-xs text-gray-500 mt-1">Net Sales</p>
+                </div>
+                <div class="p-3 bg-blue-500/10 rounded-lg text-blue-400">
+                    <i data-lucide="users" class="w-6 h-6"></i>
+                </div>
+            </div>
+            <div class="glass p-6 rounded-2xl flex justify-between items-start">
+                <div>
+                    <p class="text-gray-400 text-sm font-medium mb-1">Transactions</p>
+                    <h3 id="kpi-count" class="text-2xl font-bold text-white">0</h3>
+                </div>
+                <div class="p-3 bg-purple-500/10 rounded-lg text-purple-400">
+                    <i data-lucide="list" class="w-6 h-6"></i>
+                </div>
+            </div>
+        </div>
+
+        <!-- Upper Section: Charts & Summary Table -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mb-8">
+            <!-- Monthly Chart -->
+            <div class="lg:col-span-8 glass p-6 rounded-2xl">
+                <h3 class="text-lg font-semibold mb-4 text-white">Monthly Trend (Net Sales)</h3>
+                <div class="h-80">
+                    <canvas id="barChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Summary Table By Person -->
+            <div class="lg:col-span-4 glass p-0 rounded-2xl overflow-hidden flex flex-col">
+                <div class="p-4 border-b border-white/10 bg-white/5">
+                    <h3 class="text-md font-semibold text-white">Performance Summary</h3>
+                    <p class="text-xs text-gray-400">Click a row to filter details</p>
+                </div>
+                <div class="overflow-y-auto flex-1 p-2 custom-scrollbar" style="max-height: 320px;">
+                    <table class="w-full text-sm text-left">
+                        <thead class="text-xs uppercase text-gray-500 sticky top-0 bg-darkBg/90 backdrop-blur-sm">
+                            <tr>
+                                <th class="px-3 py-2">Name</th>
+                                <th class="px-3 py-2 text-right">Net Sales</th>
+                                <th class="px-3 py-2 text-right">#</th>
+                            </tr>
+                        </thead>
+                        <tbody id="summary-table-body" class="divide-y divide-white/5">
+                            <!-- Injected -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Detailed Transactions -->
+        <div class="glass rounded-2xl overflow-hidden">
+            <div class="p-6 border-b border-white/10 flex justify-between items-center">
+                <div>
+                    <h3 class="text-lg font-semibold">Transaction Details</h3>
+                    <p id="table-subtitle" class="text-sm text-gray-400 mt-1">Showing all records</p>
+                </div>
+                <button onclick="clearDetailFilter()" id="btn-reset-filter"
+                    class="hidden px-3 py-1.5 text-xs bg-white/10 hover:bg-white/20 rounded-lg text-white transition-colors">
+                    Reset Filter
+                </button>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-sm text-left text-gray-400">
+                    <thead class="text-xs uppercase bg-white/5 text-gray-300">
+                        <tr>
+                            <th class="px-6 py-4">Date</th>
+                            <th class="px-6 py-4">Reference</th>
+                            <th class="px-6 py-4" id="col-person">Person</th>
+                            <th class="px-6 py-4 text-right">Gross</th>
+                            <th class="px-6 py-4 text-right">GST</th>
+                            <th class="px-6 py-4 text-right text-emerald-400">Net Sales</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body">
+                        <!-- Rows injected here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Filter Modal -->
+    <div id="filter-modal"
+        class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden z-50 flex items-center justify-center">
+        <div class="bg-gray-900 border border-gray-700 rounded-2xl w-full max-w-md p-6 shadow-2xl">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-xl font-bold text-white">Filter Users</h3>
+                <button onclick="closeFilterModal()" class="text-gray-400 hover:text-white">
+                    <i data-lucide="x" class="w-6 h-6"></i>
+                </button>
+            </div>
+
+            <div class="flex space-x-4 mb-4 text-sm">
+                <button onclick="toggleAllFilters(true)" class="text-blue-400 hover:text-blue-300">Select All</button>
+                <button onclick="toggleAllFilters(false)" class="text-red-400 hover:text-red-300">Deselect All</button>
+            </div>
+
+            <div id="filter-list" class="space-y-2 max-h-80 overflow-y-auto custom-scrollbar p-1">
+                <!-- Checkboxes injected here -->
+            </div>
+
+            <div class="mt-6 flex justify-end">
+                <button onclick="applyFilters()"
+                    class="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-xl font-semibold transition-colors w-full">Apply
+                    Filters</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- STATE ---
+        let globalData = { accrual: [], cash: [] };
+        let currentView = 'Accrual'; // 'Accrual' or 'Cash'
+        let currentFilter = 'Sales'; // 'Sales', 'RMA', 'Migration', 'Support'
+        let detailFilterName = null; // Specific person filter (from table click)
+        let selectedAgents = new Set(); // Multi-select filter set (Start empty = all selected)
+        let filterMonth = null; // Monthly Bar click filter (e.g. "Jan", "Feb")
+        let charts = {};
+
+        // --- FILTER MODAL LOGIC ---
+        function openFilterModal() {
+            const data = globalData[currentView.toLowerCase()] || [];
+            const modal = document.getElementById('filter-modal');
+            const list = document.getElementById('filter-list');
+            list.innerHTML = '';
+
+            // Get all unique people for the CURRENT ROLE
+            const agents = new Set();
+            data.forEach(d => {
+                const p = d.people[currentFilter] || "Others";
+                agents.add(p);
+            });
+            const sortedAgents = Array.from(agents).sort();
+
+            // Init selectedAgents if empty (first run)
+            if (selectedAgents.size === 0) {
+                sortedAgents.forEach(a => selectedAgents.add(a));
+            }
+
+            // Render checkboxes
+            sortedAgents.forEach(agent => {
+                const div = document.createElement('div');
+                div.className = "flex items-center space-x-3 p-2 hover:bg-white/5 rounded-lg transition-colors cursor-pointer";
+                div.onclick = (e) => {
+                    if (e.target.tagName !== 'INPUT') {
+                        const cb = div.querySelector('input');
+                        cb.checked = !cb.checked;
+                        cb.dispatchEvent(new Event('change'));
+                    }
+                };
+
+                const checkbox = document.createElement('input');
+                checkbox.type = "checkbox";
+                checkbox.className = "w-4 h-4 rounded border-gray-600 bg-gray-700 text-blue-600 focus:ring-blue-500 focus:ring-offset-gray-900";
+                checkbox.checked = selectedAgents.has(agent);
+                checkbox.onchange = (e) => {
+                    if (e.target.checked) selectedAgents.add(agent);
+                    else selectedAgents.delete(agent);
+                };
+
+                const label = document.createElement('span');
+                label.className = "text-gray-300";
+                label.textContent = agent;
+
+                div.appendChild(checkbox);
+                div.appendChild(label);
+                list.appendChild(div);
+            });
+
+            modal.classList.remove('hidden');
+        }
+
+        function closeFilterModal() {
+            document.getElementById('filter-modal').classList.add('hidden');
+        }
+
+        function toggleAllFilters(select) {
+            const checkboxes = document.querySelectorAll('#filter-list input[type="checkbox"]');
+            checkboxes.forEach(cb => {
+                cb.checked = select;
+                cb.dispatchEvent(new Event('change'));
+            });
+        }
+
+        function applyFilters() {
+            closeFilterModal();
+            updateDashboard();
+        }
+
+        // --- UTILS ---
+        const formatCurrency = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(val);
+
+        const KNOWN_AGENTS = ["Beya", "Rabeea", "Satish", "Swostika", "Santosh", "Sabina", "Sushant", "Murad"];
+
+        function normalizeName(name, isSalesPosition = false) {
+            if (!name) return isSalesPosition ? "Other Income" : "N/A";
+
+            // Robust cleaning: lowercase, remove special chars
+            let lower = name.toLowerCase().trim();
+            // Explicit override for Rabeea (and typos like Rabeaa)
+            if (lower.includes('rabeea') || lower.includes('rabeaa') || lower.includes('rabea')) return "Rabeea";
+
+            let clean = lower.replace(/[^a-z0-9]/g, '');
+            let resolved = name.trim();
+
+            // 1. Fuzzy Matching on CLEAN string (Order matters!)
+            if (clean.includes('rabeea') || clean.includes('rabeaa') || clean.includes('rabea')) resolved = "Rabeea"; // Check FIRST
+            else if (clean.includes('beya')) resolved = "Beya";
+            else if (clean.includes('satish')) resolved = "Satish";
+            else if (clean.includes('swotika') || clean.includes('sowstika') || clean.includes('swastika') || clean.includes('swostik')) resolved = "Swostika";
+            else if (clean.includes('santosh')) resolved = "Santosh";
+            else if (clean.includes('sabina')) resolved = "Sabina";
+            else if (clean.includes('sushant')) resolved = "Sushant";
+            else if (clean.includes('murad')) resolved = "Murad";
+            else {
+                resolved = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+            }
+
+            // 2. Strict Whitelist Check
+            if (!KNOWN_AGENTS.includes(resolved)) {
+                return isSalesPosition ? "Other Income" : "N/A";
+            }
+
+            return resolved;
+        }
+
+        function parseReference(refString) {
+            if (!refString) return { Sales: 'Unknown', RMA: 'N/A', Migration: 'N/A', Support: 'N/A' };
+            const ref = refString.toString().trim();
+            if (ref.toLowerCase().includes('transfer from') || ref.toLowerCase().includes('global select')) {
+                return { Sales: 'Other Income', RMA: 'N/A', Migration: 'N/A', Support: 'N/A' };
+            }
+
+            // Handle Backslash OR Forward Slash
+            const cleanRef = ref.replace(/\\/g, '/');
+
+            // BRUTE FORCE OVERRIDE for known issue
+            if (cleanRef.toLowerCase().includes('rabeea')) {
+                // But wait, what if it's "Santosh/Rabeea"? Then Sales is Santosh.
+                // The user said: "Rabeea melbourne is rabeea".
+                // And for the collision case: "RabeeaMelbourne/Sushant/Santosh".
+                // Checking startWith?
+                if (cleanRef.toLowerCase().startsWith('rabeea')) {
+                    return {
+                        Sales: 'Rabeea',
+                        RMA: normalizeName(cleanRef.split('/')[1] || 'N/A', false),
+                        Migration: normalizeName(cleanRef.split('/')[2] || 'N/A', false),
+                        Support: normalizeName(cleanRef.split('/')[3] || 'N/A', false)
+                    };
+                }
+            }
+
+            // Universal Split: Split on slash, backslash, semicolon, pipe, colon
+            const parts = ref.split(/[\/\\|;:]/).map(s => s.trim());
+
+
+
+            // Initial Parse
+            let salesPerson = normalizeName(parts[0] || 'Unknown', true);
+
+            // Fallback Logic
+            let fullStringClean = ref.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+            // Priority Override: If string contains Rabeea (or typo), force Rabeea
+            // Check for variants: rabeea, rabeaa, rabea
+            const hasRabeea = fullStringClean.includes('rabeea') || fullStringClean.includes('rabeaa') || fullStringClean.includes('rabea');
+
+            if (salesPerson === "Other Income" || salesPerson === "N/A" || salesPerson === "Unknown") {
+                if (hasRabeea) {
+                    salesPerson = "Rabeea";
+                } else {
+                    for (const agent of KNOWN_AGENTS) {
+                        if (fullStringClean.includes(agent.toLowerCase())) {
+                            salesPerson = agent;
+                            break;
+                        }
+                    }
+                }
+            } else if (hasRabeea && salesPerson !== "Rabeea") {
+                // If we found a name (e.g. Santosh/Satish) but "Rabeea" is also there...
+                // Force Rabeea
+                salesPerson = "Rabeea";
+            }
+            return {
+                Sales: salesPerson,
+                RMA: normalizeName(parts[1] || 'N/A', false),
+                Migration: normalizeName(parts[2] || 'N/A', false),
+                Support: normalizeName(parts[3] || 'N/A', false)
+            };
+
+        }
+
+        // --- CORE LOGIC ---
+        function processData(workbook) {
+            let processed = { accrual: [], cash: [] };
+
+            workbook.SheetNames.forEach(sheetName => {
+                const ws = workbook.Sheets[sheetName];
+                const json = XLSX.utils.sheet_to_json(ws, { header: 1 });
+
+                let type = sheetName.toLowerCase().includes('cash') ? 'cash' : 'accrual';
+
+                let headerIdx = -1;
+                for (let i = 0; i < Math.min(20, json.length); i++) {
+                    const row = json[i] || [];
+                    if (row.includes('Date') && row.includes('Reference')) {
+                        headerIdx = i;
+                        break;
+                    }
+                }
+                if (headerIdx === -1) return;
+
+                const headers = json[headerIdx].map(h => h.toString().toLowerCase());
+                const rows = json.slice(headerIdx + 1);
+
+                const dateIdx = headers.indexOf('date');
+                const refIdx = headers.indexOf('reference');
+                const grossIdx = headers.indexOf('gross');
+                const gstIdx = headers.indexOf('gst');
+                const creditIdx = headers.indexOf('credit');
+                const debitIdx = headers.indexOf('debit');
+
+                rows.forEach(r => {
+                    if (!r[dateIdx]) return;
+
+                    // Filter out "Total" rows for Cash Basis
+                    // User requested to keep Accrual same, only change Cash.
+                    // Check if Date or Ref starts with "Total"
+                    const dVal = (r[dateIdx] || '').toString();
+                    const refVal = (r[refIdx] || '').toString();
+
+                    if (type === 'cash') {
+                        if (dVal.toLowerCase().startsWith('total') || refVal.toLowerCase().startsWith('total')) {
+                            return;
+                        }
+                    }
+
+                    // Amount Logic
+                    // Parsing numbers helper
+                    const parseNum = (n) => {
+                        if (typeof n === 'string') return parseFloat(n.replace(/,/g, '')) || 0;
+                        return n || 0;
+                    };
+
+                    let valCredit = parseNum(r[creditIdx]);
+                    let valDebit = parseNum(r[debitIdx]);
+                    let gross = parseNum(r[grossIdx]);
+                    let gst = parseNum(r[gstIdx]);
+
+                    // If Gross missing, calc from Credit/Debit (Backup logic)
+                    if (r[grossIdx] === undefined && creditIdx > -1) {
+                        gross = valCredit - valDebit;
+                    }
+
+                    // Net Sales
+                    let net = gross - gst;
+
+                    // Date
+                    // Date
+                    let d = r[dateIdx];
+                    let jsDate;
+                    if (typeof d === 'number') {
+                        const dateObj = XLSX.SSF.parse_date_code(d);
+                        jsDate = new Date(dateObj.y, dateObj.m - 1, dateObj.d);
+                    } else {
+                        jsDate = new Date(d);
+                    }
+                    if (isNaN(jsDate)) jsDate = new Date();
+
+                    const ref = r[refIdx] || '';
+                    const people = parseReference(ref);
+
+                    processed[type].push({
+                        date: jsDate.toLocaleDateString(),
+                        month: jsDate.toLocaleString('default', { month: 'short' }),
+                        reference: ref,
+                        gross: gross,
+                        gst: gst,
+                        net: net, // Calculated Net
+                        credit: valCredit,
+                        debit: valDebit,
+                        people: people
+                    });
+                });
+            });
+
+            if (processed.accrual.length > 0 || processed.cash.length > 0) {
+                globalData = processed;
+                updateDashboard();
+            } else {
+                alert("No valid data found.");
+            }
+        }
+
+        // --- UI ---
+        function switchView(view) {
+            currentView = view;
+            detailFilterName = null;
+            filterMonth = null; // Reset month filter
+            selectedAgents.clear(); // Reset custom filters on view switch
+
+            const btnAcc = document.getElementById('btn-accrual');
+            const btnCash = document.getElementById('btn-cash');
+
+            const activeClass = "bg-primary text-white".split(' ');
+            const inactiveClass = "text-gray-400 hover:bg-white/5".split(' ');
+
+            if (view === 'Accrual') {
+                btnAcc.classList.add(...activeClass); btnAcc.classList.remove(...inactiveClass);
+                btnCash.classList.remove(...activeClass); btnCash.classList.add(...inactiveClass);
+            } else {
+                btnCash.classList.add(...activeClass); btnCash.classList.remove(...inactiveClass);
+                btnAcc.classList.remove(...activeClass); btnAcc.classList.add(...inactiveClass);
+            }
+
+            document.getElementById('page-title').textContent = `${view} Dashboard`;
+            updateDashboard();
+        }
+
+        function setFilter(type) {
+            currentFilter = type;
+            detailFilterName = null;
+            selectedAgents.clear(); // Reset custom filters on tab switch
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                const isActive = btn.dataset.type === type;
+                if (isActive) {
+                    btn.className = "filter-btn px-4 py-1.5 rounded-md text-sm font-medium bg-blue-600 text-white transition-colors";
+                } else {
+                    btn.className = "filter-btn px-4 py-1.5 rounded-md text-sm font-medium text-gray-400 hover:text-white transition-colors";
+                }
+            });
+
+            document.getElementById('col-person').textContent = type;
+            updateDashboard();
+        }
+
+        function filterByPerson(name) {
+            detailFilterName = name;
+            updateDashboard();
+        }
+
+        function clearDetailFilter() {
+            detailFilterName = null;
+            updateDashboard();
+        }
+
+        function updateDashboard() {
+            const isCash = currentView === 'Cash';
+            const rawData = globalData[currentView.toLowerCase()] || [];
+
+            // 0. Base Filter: Multi-Select Agents
+            let agentFilteredData = rawData;
+            if (selectedAgents.size > 0) {
+                agentFilteredData = rawData.filter(d => {
+                    const p = d.people[currentFilter] || "Others";
+                    return selectedAgents.has(p);
+                });
+            }
+
+            // 1. Month Filter: For Tables & KPIs Only
+            let data = agentFilteredData;
+            if (filterMonth) {
+                data = agentFilteredData.filter(d => d.month === filterMonth);
+            }
+
+            // --- KPIs & LABELS ---
+            let val1 = 0; // Net or Running Balance
+            let val2 = 0; // Gross or Advance
+            let label1 = "Total Net Sales";
+            let label2 = "Total Gross";
+
+            if (isCash) {
+                // CASH MODE
+                label1 = "Running Balance (Liability)";
+                label2 = "Total Advance Received";
+
+                const totalCredit = data.reduce((sum, item) => sum + (item.credit || 0), 0);
+                const totalDebit = data.reduce((sum, item) => sum + (item.debit || 0), 0);
+
+                val1 = totalCredit - totalDebit; // Net Liability
+                val2 = totalCredit; // Advance Taken
+            } else {
+                // ACCRUAL MODE
+                val1 = data.reduce((sum, item) => sum + item.net, 0);
+                val2 = data.reduce((sum, item) => sum + item.gross, 0);
+            }
+
+            // Update DOM Labels and Values
+            // Note: We need to ensure these IDs exist in HTML or specific logic handles them.
+            // Since we didn't add the IDs yet purely, let's target by structure if needed, or assume I added them.
+            // I added IDs 'kpi-label-net' and 'kpi-label-gross' in previous steps IF they applied? 
+            // WAIT, looking at file read: Lines 176 and 185 do NOT have IDs! 
+            // I must update them via textContent search or just replace innerHTML of parent.
+            // Safer: Update the kpi-total and kpi-gross, and update the previous <p> sibling.
+
+            const kpiTotalEl = document.getElementById('kpi-total');
+            if (kpiTotalEl) {
+                kpiTotalEl.textContent = formatCurrency(val1);
+                kpiTotalEl.previousElementSibling.textContent = label1;
+            }
+
+            const kpiGrossEl = document.getElementById('kpi-gross');
+            if (kpiGrossEl) {
+                kpiGrossEl.textContent = formatCurrency(val2);
+                kpiGrossEl.previousElementSibling.textContent = label2;
+            }
+
+            document.getElementById('kpi-count').textContent = data.length;
+
+            // --- AGENT SUMMARY LOGIC ---
+            // Group by Current Filter (e.g. Sales) OR Aggregate All for Summary
+            const byPerson = {};
+
+            if (currentFilter === 'Summary') {
+                // Aggregate ALL categories for the Matrix
+                data.forEach(d => {
+                    // We need to check EACH category for this row's people
+                    ['Sales', 'RMA', 'Migration', 'Support'].forEach(cat => {
+                        const p = d.people[cat];
+                        if (p && p !== "N/A" && p !== "Other Income") {
+                            if (!byPerson[p]) byPerson[p] = { val: 0, count: 0 };
+
+                            if (isCash) {
+                                byPerson[p].val += ((d.credit || 0) - (d.debit || 0));
+                            } else {
+                                byPerson[p].val += d.net;
+                            }
+                            byPerson[p].count += 1;
+                        }
+                    });
+                });
+            } else {
+                // Standard Single Category Filter
+                data.forEach(d => {
+                    let p = d.people[currentFilter];
+                    if (!p) p = "Others";
+                    if (!byPerson[p]) byPerson[p] = { val: 0, count: 0 };
+
+                    if (isCash) {
+                        byPerson[p].val += ((d.credit || 0) - (d.debit || 0));
+                    } else {
+                        byPerson[p].val += d.net;
+                    }
+                    byPerson[p].count += 1;
+                });
+            }
+
+            // Update Summary Table
+            const summaryBody = document.getElementById('summary-table-body');
+            summaryBody.innerHTML = '';
+
+            let sortedPeople = Object.entries(byPerson).sort((a, b) => b[1].val - a[1].val);
+
+            // Top Performer
+            if (sortedPeople.length > 0) {
+                document.getElementById('kpi-top').textContent = sortedPeople[0][0];
+                document.getElementById('kpi-top-sub').textContent = formatCurrency(sortedPeople[0][1].val);
+            } else {
+                document.getElementById('kpi-top').textContent = "-";
+                document.getElementById('kpi-top-sub').textContent = "$0";
+            }
+
+            // Render Rows
+            sortedPeople.forEach(([name, stats]) => {
+                const tr = document.createElement('tr');
+                tr.className = `cursor-pointer hover:bg-white/10 transition-colors border-b border-white/5 ${detailFilterName === name ? 'bg-blue-900/40 border-l-2 border-l-blue-400' : ''}`;
+                tr.onclick = () => filterByPerson(name);
+                tr.innerHTML = `
+                    <td class="px-3 py-2 text-white font-medium">${name}</td>
+                    <td class="px-3 py-2 text-right text-gray-300">${formatCurrency(stats.val)}</td>
+                    <td class="px-3 py-2 text-right text-gray-500 text-xs">${stats.count}</td>
+                `;
+                summaryBody.appendChild(tr);
+            });
+
+            // 3. Detail Filter
+            if (detailFilterName) {
+                data = data.filter(d => {
+                    const p = d.people[currentFilter] || "Others";
+                    return p === detailFilterName;
+                });
+                document.getElementById('table-subtitle').textContent = `Showing records for ${detailFilterName} (${currentFilter})`;
+                document.getElementById('btn-reset-filter').classList.remove('hidden');
+            } else {
+                document.getElementById('table-subtitle').textContent = "Showing all records";
+                document.getElementById('btn-reset-filter').classList.add('hidden');
+            }
+
+            renderChart(agentFilteredData, isCash);
+            renderTable(data, isCash);
+        }
+
+        function renderChart(data, isCash = false) {
+            const ctx = document.getElementById('barChart').getContext('2d');
+            if (charts.bar) charts.bar.destroy();
+
+            // Define Month Order
+            const monthOrder = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+            const months = {};
+            monthOrder.forEach(m => months[m] = { net: 0, credit: 0, debit: 0 });
+
+            // Aggregate Data
+            data.forEach(d => {
+                if (months[d.month]) {
+                    months[d.month].net += d.net;
+                    months[d.month].credit += (d.credit || 0);
+                    months[d.month].debit += (d.debit || 0);
+                }
+            });
+
+            // Prepare Datasets
+            const labels = monthOrder;
+            let datasets = [];
+
+            if (isCash) {
+                // CASH CHART: Mixed Bar/Line
+                const dCredit = labels.map(m => months[m].credit);
+                const dDebit = labels.map(m => months[m].debit);
+
+                // Running Balance (Cumulative)
+                let balance = 0;
+                const dBalance = labels.map(m => {
+                    balance += (months[m].credit - months[m].debit);
+                    return balance;
+                });
+
+                datasets = [
+                    {
+                        type: 'line',
+                        label: 'Running Balance',
+                        data: dBalance,
+                        borderColor: '#fbbf24', // Amber
+                        borderWidth: 2,
+                        tension: 0.1,
+                        pointRadius: 3,
+                        order: 0 // On Top
+                    },
+                    {
+                        type: 'bar',
+                        label: 'Advance Received',
+                        data: dCredit,
+                        backgroundColor: '#4ade80', // Green
+                        order: 1
+                    },
+                    {
+                        type: 'bar',
+                        label: 'Allocated',
+                        data: dDebit,
+                        backgroundColor: '#f87171', // Red
+                        order: 2
+                    }
+                ];
+            } else {
+                // ACCRUAL CHART: Simple Bar
+                const dNet = labels.map(m => months[m].net);
+                const bgColors = labels.map(m => (filterMonth === m) ? '#facc15' : 'rgba(59, 130, 246, 0.7)');
+
+                datasets = [{
+                    type: 'bar',
+                    label: 'Net Sales',
+                    data: dNet,
+                    backgroundColor: bgColors,
+                    borderRadius: 4
+                }];
+            }
+
+            charts.bar = new Chart(ctx, {
+                data: { labels: labels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    onClick: (e, active) => {
+                        if (active.length > 0) {
+                            const m = labels[active[0].index];
+                            filterMonth = (filterMonth === m) ? null : m;
+                            updateDashboard();
+                        }
+                    },
+                    plugins: {
+                        legend: { display: isCash, labels: { color: 'white' } }, // Show legend only for Cash
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            callbacks: { label: (c) => c.dataset.label + ': ' + formatCurrency(c.raw) }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(255,255,255,0.05)' },
+                            ticks: { color: '#94a3b8' }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTable(data, isCash = false) {
+            const tbody = document.getElementById('table-body');
+            const theadRow = document.querySelector('#table-body').previousElementSibling.querySelector('tr');
+
+            // Dynamic Headers
+            if (isCash) {
+                theadRow.innerHTML = `
+                     <th class="px-6 py-4">Date</th>
+                     <th class="px-6 py-4">Reference</th>
+                     <th class="px-6 py-4" id="col-person">${currentFilter}</th>
+                     <th class="px-6 py-4 text-right">Advance (Credit)</th>
+                     <th class="px-6 py-4 text-right">Allocated (Debit)</th>
+                 `;
+            } else {
+                theadRow.innerHTML = `
+                     <th class="px-6 py-4">Date</th>
+                     <th class="px-6 py-4">Reference</th>
+                     <th class="px-6 py-4" id="col-person">${currentFilter}</th>
+                     <th class="px-6 py-4 text-right">Gross</th>
+                     <th class="px-6 py-4 text-right">GST</th>
+                     <th class="px-6 py-4 text-right text-emerald-400">Net Sales</th>
+                 `;
+            }
+
+            tbody.innerHTML = '';
+
+            data.slice(0, 100).forEach(row => {
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-white/5 transition-colors border-b border-white/5";
+                let person = row.people[currentFilter] || "-";
+
+                let rowHtml = `
+                    <td class="px-6 py-4 text-white hover:text-blue-400 transition-colors">${row.date}</td>
+                    <td class="px-6 py-4 truncate max-w-xs text-gray-300 text-xs" title="${row.reference}">${row.reference}</td>
+                    <td class="px-6 py-4 text-white font-medium">${person}</td>
+                 `;
+
+                if (isCash) {
+                    rowHtml += `
+                         <td class="px-6 py-4 text-right text-green-400 font-medium">${row.credit ? formatCurrency(row.credit) : '-'}</td>
+                         <td class="px-6 py-4 text-right text-red-300 font-medium">${row.debit ? formatCurrency(row.debit) : '-'}</td>
+                     `;
+                } else {
+                    rowHtml += `
+                         <td class="px-6 py-4 text-right text-gray-400">${formatCurrency(row.gross)}</td>
+                         <td class="px-6 py-4 text-right text-red-300 text-xs">-${formatCurrency(row.gst)}</td>
+                         <td class="px-6 py-4 text-right text-emerald-400 font-bold">${formatCurrency(row.net)}</td>
+                     `;
+                }
+                tr.innerHTML = rowHtml;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function loadMockData() {
+            const mock = { accrual: [], cash: [] };
+            const names = ["Santosh", "Santosh/Beya", "Sabina/Sabina/Swostika", "Transfer from Global Select", "Rabeea/Beya/Sushant"];
+
+            for (let i = 0; i < 150; i++) {
+                const ref = names[Math.floor(Math.random() * names.length)];
+                const gross = Math.floor(Math.random() * 5000) + 500;
+                const gst = Math.floor(gross * 0.1);
+                const net = gross - gst;
+                const d = new Date(2025, Math.floor(Math.random() * 12), 15);
+
+                mock.accrual.push({
+                    date: d.toLocaleDateString(), month: d.toLocaleString('default', { month: 'short' }),
+                    reference: ref, gross: gross, gst: gst, net: net, people: parseReference(ref)
+                });
+            }
+            mock.cash = JSON.parse(JSON.stringify(mock.accrual)).map(x => ({ ...x, gross: x.gross * 0.8, net: x.net * 0.8 }));
+
+            globalData = mock;
+            updateDashboard();
+        }
+
+        // Init
+        lucide.createIcons();
+        document.getElementById('fileInput').addEventListener('change', (e) => {
+            if (e.target.files[0]) {
+                const reader = new FileReader();
+                reader.onload = (evt) => processData(XLSX.read(new Uint8Array(evt.target.result), { type: 'array' }));
+                reader.readAsArrayBuffer(e.target.files[0]);
+            }
+        });
+
+        const dropZone = document.getElementById('upload-area');
+        dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+        dropZone.addEventListener('dragleave', (e) => { e.preventDefault(); dropZone.classList.remove('dragover'); });
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const file = e.dataTransfer.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    processData(workbook);
+                };
+                reader.readAsArrayBuffer(file);
+            }
+        });
+    </script>
+</body>
+
+</html>
